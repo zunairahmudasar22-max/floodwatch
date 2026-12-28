@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FloodWatch</title>
+<meta name="claude:search" content="FloodWatch is a street flood reporting prototype. People log a flooded street with water depth and drain condition, and the reports are ranked so the most urgent are cleared first.">
+<style>
+:root{color-scheme:light;--bg:#eef3f4;--card:#fff;--ink:#10262e;--mute:#526a72;--line:#c5d5d9;--water:#08758a;--on:#fff;--hi:#b3261e;--mid:#8a5a00;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0c1c22;--card:#142a32;--ink:#e6f1f3;--mute:#9bb4bc;--line:#2c4a54;--water:#55c2d6;--on:#06222a;--hi:#ff8a80;--mid:#f0bd55}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0c1c22;--card:#142a32;--ink:#e6f1f3;--mute:#9bb4bc;--line:#2c4a54;--water:#55c2d6;--on:#06222a;--hi:#ff8a80;--mid:#f0bd55}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:40rem;margin:auto;padding:1rem}
+h1{margin:0;font-size:2.2rem;border-bottom:6px solid var(--water)}
+h2{font-size:1.2rem;margin:1.5rem 0 .5rem}
+p{margin:.4rem 0}
+small{color:var(--mute)}
+form,li{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.9rem}
+label{display:block;margin-bottom:.6rem}
+input,select{width:100%;font:inherit;padding:.55rem;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px}
+input[type=checkbox]{width:auto}
+button{font:inherit;padding:.5rem .8rem;border-radius:6px;border:1px solid var(--water);background:var(--water);color:var(--on);cursor:pointer}
+button.alt{background:transparent;color:var(--water)}
+:focus-visible{outline:3px solid var(--water);outline-offset:2px}
+ul{list-style:none;padding:0}
+li{margin-bottom:.6rem;border-left-width:8px}
+li[data-level="Very high"]{border-left-color:var(--hi)}li[data-level="High"]{border-left-color:var(--mid)}li[data-level="Moderate"]{border-left-color:var(--water)}
+li img{display:block;max-width:100%;border-radius:6px;margin-top:.5rem}
+li div{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.5rem}
+</style>
+</head>
+<body>
+<main>
+<h1>FloodWatch</h1>
+<p>Report a flooded street. The most urgent ones rise to the top.</p>
+<form id="f">
+<label>Street or landmark<input id="place" required maxlength="80"></label>
+<label>Water depth<select id="depth"><option value="1">Ankle deep</option><option value="2">Knee deep</option><option value="3">Waist deep or higher</option></select></label>
+<label>Road type<select id="road"><option value="0">Residential street</option><option value="1">Main road</option><option value="2">Access to a hospital or school</option></select></label>
+<label><input type="checkbox" id="drain"> Drain is visibly blocked</label>
+<label><input type="checkbox" id="rising"> Water is rising</label>
+<label>Photo (optional)<input type="file" id="photo" accept="image/*"></label>
+<button>Add report</button>
+<p id="msg" role="status"></p>
+</form>
+<h2>Clearing queue</h2>
+<p id="sum"></p>
+<ul id="list"></ul>
+<button class="alt" id="reset">Restore example reports</button>
+<p><small>Prototype: reports stay in this browser only. Example reports are made up. In an emergency, contact local emergency services.</small></p>
+<h2>How the score works</h2>
+<p>Depth × 3, plus road type × 2, plus 2 for a blocked drain, plus 2 for rising water, plus 1 for each confirmation (up to 3). A score of 11 or more is very high, 7 to 10 is high, and below 7 is moderate.</p>
+</main>
+<script>
+const KEY='floodwatch-v1';
+const demo=()=>[
+{place:'Example: School Road',depth:2,road:2,drain:true,n:1},
+{place:'Example: Market Street',depth:2,road:1,drain:false,n:0},
+{place:'Example: Block C lane',depth:1,road:0,drain:false,n:0}];
+let data;
+try{data=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!Array.isArray(data))data=demo();
+const $=id=>document.getElementById(id);
+const score=r=>r.depth*3+r.road*2+(r.drain?2:0)+(r.rising?2:0)+Math.min(r.n,3);
+const level=s=>s>=11?'Very high':s>=7?'High':'Moderate';
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data));return true}catch(e){$('msg').textContent='Storage is full or blocked. Recent changes will be lost on reload.';return false}}
+const shrink=file=>new Promise((ok,no)=>{const url=URL.createObjectURL(file),i=new Image();i.onload=()=>{const k=Math.min(1,640/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(url);ok(c.toDataURL('image/jpeg',.7))};i.onerror=no;i.src=url});
+function draw(){
+data.sort((a,b)=>score(b)-score(a));
+$('list').replaceChildren(...data.map(r=>{
+const li=el('li',''),s=score(r),row=el('div','');
+li.dataset.level=level(s);
+const yes=el('button','I see this too ('+r.n+')'),done=el('button','Mark cleared');
+done.className='alt';
+yes.onclick=()=>{r.n++;save();draw()};
+done.onclick=()=>{data.splice(data.indexOf(r),1);save();draw()};
+row.append(yes,done);
+li.append(el('strong',r.place),el('p',level(s)+' priority, score '+s),el('small',['','Ankle deep','Knee deep','Waist deep or higher'][r.depth]+'. '+['Residential street','Main road','Hospital or school access'][r.road]+(r.drain?'. Blocked drain':'')+(r.rising?'. Water rising':'')+'.'),row);
+if(r.photo){const im=el('img','');im.src=r.photo;im.alt='Photo of flooding at '+r.place;li.insertBefore(im,row)}
+return li}));
+$('sum').textContent=data.length?data.length+' open, '+data.filter(r=>score(r)>=11).length+' very high priority':'No open reports. Add one above.';
+}
+$('f').onsubmit=async e=>{e.preventDefault();const place=$('place').value.trim();if(!place){$('msg').textContent='Enter a street or landmark.';return}
+const form=e.target,file=$('photo').files[0];let photo='';
+if(file){try{photo=await shrink(file)}catch(x){$('msg').textContent='That photo could not be read. Choose another or remove it.';return}}
+data.push({photo,rising:$('rising').checked,place,depth:+$('depth').value,road:+$('road').value,drain:$('drain').checked,n:0});
+form.reset();$('msg').textContent='Report added to the queue.';save();draw()};
+$('reset').onclick=()=>{data=demo();save();draw()};
+draw();
+</script>
+</body>
+</html>
